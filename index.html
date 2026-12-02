@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Badminton Scoreboard — PRISM Live Studio Ready</title>
+  <style>
+    :root {
+      --bg-overlay: transparent;
+      --board-bg: rgba(11, 17, 32, 0.94);
+      --board-bg-alt: rgba(17, 25, 45, 0.96);
+      --board-border: rgba(255, 255, 255, 0.16);
+      --set-box-bg: rgba(4, 8, 18, 0.88);
+      --pts-box-text: #0f172a;
+      --text-main: #ffffff;
+      --team-a-color: #2563eb;
+      --team-b-color: #e11d48;
+      --gold: #facc15;
+      --overlay-scale: 1;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-overlay);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      color: var(--text-main);
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* PRISM Live Chroma Key Optimization: Solid opaque colors prevent green edge bleed */
+    body.chroma-green {
+      background: #00FF00 !important;
+    }
+
+    body.chroma-green .scoreboard-card,
+    body.chroma-green .team-row {
+      background: #0b1120 !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+
+    body.chroma-green .team-row + .team-row {
+      background: #11192d !important;
+    }
+
+    body.chroma-green .board-header {
+      background: #162036 !important;
+    }
+
+    body.chroma-green .set-box {
+      background: #050a14 !important;
+    }
+
+    body.chroma-green .win-card {
+      background: #0b1120 !important;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55) !important;
+    }
+
+    /* =========================================
+       1. BROADCAST OVERLAY (TOP-LEFT / CENTER / BOTTOM-LEFT)
+    ========================================= */
+    .overlay-container {
+      position: fixed;
+      z-index: 50;
+      max-width: calc(100vw - 24px);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      pointer-events: none;
+      transition: transform 0.2s ease, top 0.2s ease, left 0.2s ease, bottom 0.2s ease;
+    }
+
+    .overlay-container.pos-top-left {
+      top: max(12px, env(safe-area-inset-top));
+      left: max(12px, env(safe-area-inset-left));
+      transform-origin: top left;
+      transform: scale(var(--overlay-scale));
+    }
+
+    .overlay-container.pos-top-center {
+      top: max(12px, env(safe-area-inset-top));
+      left: 50%;
+      align-items: center;
+      transform-origin: top center;
+      transform: translateX(-50%) scale(var(--overlay-scale));
+    }
+
+    .overlay-container.pos-bottom-left {
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: max(12px, env(safe-area-inset-left));
+      transform-origin: bottom left;
+      transform: scale(var(--overlay-scale));
+    }
+
+    .overlay-container.clean-unlock-enabled {
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .scoreboard-card {
+      background: var(--board-bg);
+      border: 1px solid var(--board-border);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+      min-width: 312px;
+      max-width: 100%;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    /* Header Strip with Column Labels */
+    .board-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 6px 4px 10px;
+      background: linear-gradient(90deg, rgba(30, 41, 59, 0.96), rgba(15, 23, 42, 0.96));
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .tournament-title {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: #cbd5e1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .match-stage {
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--gold);
+      background: rgba(250, 204, 21, 0.14);
+      border: 1px solid rgba(250, 204, 21, 0.3);
+      padding: 1px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .col-headers {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+      font-size: 8.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #94a3b8;
+      text-align: center;
+    }
+
+    .col-h-w { width: 20px; margin-right: 2px; color: var(--gold); }
+    .col-h-g { width: 24px; }
+    .col-h-g.is-current-col { color: #38bdf8; }
+    .col-h-pts { width: 44px; margin-left: 3px; color: #e2e8f0; }
+
+    /* Team Rows */
+    .team-rows {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .team-row {
+      display: flex;
+      align-items: stretch;
+      height: 40px;
+      position: relative;
+      background: var(--board-bg);
+      transition: background 0.25s ease;
+    }
+
+    .team-row + .team-row {
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      background: var(--board-bg-alt);
+    }
+
+    .team-row.is-winner {
+      background: linear-gradient(90deg, rgba(250, 204, 21, 0.18), rgba(15, 23, 42, 0.98)) !important;
+    }
+
+    .team-accent {
+      width: 5px;
+      flex-shrink: 0;
+      transition: background-color 0.2s ease;
+    }
+
+    .team-accent.team-a { background-color: var(--team-a-color); }
+    .team-accent.team-b { background-color: var(--team-b-color); }
+
+    .team-info {
+      display: flex;
+      align-items: center;
+      flex: 1;
+      min-width: 84px;
+      padding: 0 6px 0 9px;
+      gap: 5px;
+    }
+
+    .team-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 165px;
+    }
+
+    .team-row.is-winner .team-name {
+      color: var(--gold);
+    }
+
+    .serve-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      font-size: 13px;
+      line-height: 1;
+      flex-shrink: 0;
+      opacity: 0;
+      transform: scale(0.75);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .team-row.is-serving .serve-icon {
+      opacity: 1;
+      transform: scale(1);
+      filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.95)) drop-shadow(0 0 2px rgba(255, 255, 255, 0.9));
+      animation: servePulse 1.8s ease-in-out infinite;
+    }
+
+    @keyframes servePulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.14); }
+    }
+
+    .scores-group {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      padding: 4px 6px 4px 4px;
+      flex-shrink: 0;
+    }
+
+    .sets-won-box {
+      width: 20px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--gold);
+      background: rgba(250, 204, 21, 0.12);
+      border: 1px solid rgba(250, 204, 21, 0.28);
+      border-radius: 4px;
+      margin-right: 2px;
+    }
+
+    .set-box {
+      width: 24px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--set-box-bg);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #64748b;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .set-box.is-active {
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.1);
+    }
+
+    .set-box.set-won {
+      color: #ffffff;
+      background: #1e293b;
+      border-color: rgba(255, 255, 255, 0.24);
+    }
+
+    .set-box.set-lost {
+      color: #94a3b8;
+    }
+
+    .current-pts-box {
+      width: 44px;
+      height: 32px;
+      margin-left: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+      color: var(--pts-box-text);
+      border-radius: 5px;
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      box-shadow: inset 0 -2px 0 rgba(15, 23, 42, 0.15);
+    }
+
+    .current-pts-box.pop {
+      animation: scorePop 0.24s ease-out;
+    }
+
+    @keyframes scorePop {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.13); }
+      100% { transform: scale(1); }
+    }
+
+    /* Status Banners */
+    .status-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .status-banner {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #ffffff;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      animation: bannerSlideIn 0.25s ease-out, bannerGlow 1.6s ease-in-out infinite;
+    }
+
+    .status-banner.visible { display: inline-flex; }
+    .status-banner.game-point { background: linear-gradient(90deg, #d97706, #f59e0b); }
+    .status-banner.match-point { background: linear-gradient(90deg, #b91c1c, #ef4444); }
+    .status-banner.match-won {
+      background: linear-gradient(90deg, #059669, #10b981);
+      animation: bannerSlideIn 0.3s ease-out;
+    }
+
+    .game-toast {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #0f172a;
+      background: linear-gradient(90deg, #fde047, #facc15);
+      box-shadow: 0 6px 18px rgba(250, 204, 21, 0.35);
+      border: 1px solid #fef08a;
+      animation: bannerSlideIn 0.28s ease-out;
+    }
+
+    .game-toast.visible { display: inline-flex; }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 0 6px #ffffff;
+    }
+
+    @keyframes bannerSlideIn {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes bannerGlow {
+      0%, 100% { filter: brightness(1); }
+      50% { filter: brightness(1.18); }
+    }
+
+    /* =========================================
+       2. MATCH WINNER CELEBRATION OVERLAY
+    ========================================= */
+    .win-overlay-stage {
+      position: fixed;
+      top: 145px;
+      left: 50%;
+      transform: translateX(-50%) scale(var(--overlay-scale));
+      transform-origin: top center;
+      width: calc(100% - 24px);
+      max-width: 440px;
+      z-index: 80;
+      display: none;
+      pointer-events: none;
+    }
+
+    .win-overlay-stage.visible { display: block; }
+
+    .win-card {
+      position: relative;
+      overflow: hidden;
+      background: radial-gradient(circle at top center, rgba(30, 41, 59, 0.98), rgba(9, 14, 28, 0.99));
+      border: 2px solid rgba(250, 204, 21, 0.72);
+      border-radius: 14px;
+      padding: 18px 16px 16px;
+      text-align: center;
+      box-shadow:
+        0 18px 50px rgba(0, 0, 0, 0.72),
+        0 0 28px var(--win-glow-color, rgba(37, 99, 235, 0.5));
+      pointer-events: auto;
+      animation: winCardEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .win-card::before {
+      content: "";
+      position: absolute;
+      top: -50%;
+      left: -80%;
+      width: 60%;
+      height: 200%;
+      background: linear-gradient(
+        115deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.05) 40%,
+        rgba(255, 255, 255, 0.22) 50%,
+        rgba(255, 255, 255, 0.05) 60%,
+        transparent 100%
+      );
+      transform: skewX(-20deg);
+      animation: winShimmer 3.2s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .win-top-accent {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 5px;
+      background: linear-gradient(90deg, var(--win-team-color, #2563eb), var(--gold), var(--win-team-color, #2563eb));
+    }
+
+    .win-close-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 3;
+    }
+
+    body.pure-overlay .win-close-btn {
+      display: none !important;
+    }
+
+    .win-confetti {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .confetti-piece {
+      position: absolute;
+      top: -12px;
+      border-radius: 2px;
+      opacity: 0.92;
+      animation: confettiDrop linear infinite;
+    }
+
+    .win-content {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .win-trophy {
+      font-size: 38px;
+      line-height: 1;
+      filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.85));
+      animation: trophyBounce 1.8s ease-in-out infinite;
+    }
+
+    .win-badge {
+      display: inline-block;
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #eab308, #facc15);
+      color: #0f172a;
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    .win-team-name {
+      font-size: 23px;
+      font-weight: 900;
+      color: #ffffff;
+      text-shadow: 0 2px 12px var(--win-glow-color, rgba(37, 99, 235, 0.8));
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: 0 12px;
+      animation: winNamePulse 2.2s ease-in-out infinite;
+    }
+
+    .win-subtext {
+      font-size: 12px;
+      font-weight: 700;
+      color: #cbd5e1;
+      letter-spacing: 0.04em;
+    }
+
+    .win-games-breakdown {
+      margin-top: 4px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .win-game-pill {
+      background: #0f172a;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+
+    .win-game-pill span { color: var(--gold); margin-right: 4px; }
+
+    @keyframes winCardEnter {
+      0% { opacity: 0; transform: scale(0.82) translateY(-14px); }
+      70% { opacity: 1; transform: scale(1.03) translateY(0); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes winShimmer {
+      0% { left: -80%; }
+      55%, 100% { left: 140%; }
+    }
+    @keyframes trophyBounce {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-5px) scale(1.08); }
+    }
+    @keyframes winNamePulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.03); }
+    }
+    @keyframes confettiDrop {
+      0% { transform: translateY(-10px) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(230px) rotate(540deg); opacity: 0; }
+    }
+
+    /* =========================================
+       3. CONTROL PANEL (BOTTOM)
+    ========================================= */
+    .controls-wrapper {
+      position: fixed;
+      bottom: calc(58px + env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 20px);
+      max-width: 560px;
+      max-height: calc(100vh - 175px);
+      overflow-y: auto;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 14px;
+      padding: 11px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.58);
+      z-index: 100;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .controls-wrapper.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(-50%) translateY(16px);
+    }
+
+    .panel-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .prism-badge {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 3px 8px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .prism-top-btns {
+      display: flex;
+      gap: 6px;
+    }
+
+    .btn-mini {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 6px;
+      background: #1e293b;
+      color: #e2e8f0;
+      font-size: 10.5px;
+      font-weight: 700;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .game-selector-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 9px;
+      background: rgba(2, 6, 23, 0.55);
+      padding: 4px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .game-tab-btn {
+      height: 32px;
+      border-radius: 6px;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 11.5px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .game-tab-btn.active {
+      background: #0284c7;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(2, 132, 199, 0.45);
+    }
+
+    .game-tab-score {
+      font-size: 10px;
+      opacity: 0.9;
+      background: rgba(0, 0, 0, 0.25);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .scoring-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 9px;
+    }
+
+    .team-control-card {
+      background: rgba(30, 41, 59, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .team-control-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+
+    .team-control-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow: hidden;
+    }
+
+    .color-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .ctrl-name-preview { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ctrl-score-preview { font-size: 14px; font-weight: 800; color: var(--gold); flex-shrink: 0; }
+    .score-btn-row { display: flex; gap: 6px; }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      outline: none;
+      touch-action: manipulation;
+      transition: transform 0.08s ease, opacity 0.15s ease, background 0.15s ease;
+    }
+
+    button:active:not(:disabled) { transform: scale(0.96); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-plus {
+      flex: 1;
+      height: 48px;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 800;
+      color: #ffffff;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+    }
+
+    .btn-minus {
+      width: 44px;
+      height: 48px;
+      border-radius: 8px;
+      background: rgba(51, 65, 85, 0.9);
+      color: #cbd5e1;
+      font-size: 15px;
+      font-weight: 700;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .action-row {
+      display: grid;
+      grid-templat
